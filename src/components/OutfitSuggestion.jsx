@@ -1,9 +1,11 @@
+import { useWardrobeId } from '../lib/wardrobeContext'
 import { useState } from 'react'
 import FlatLay from './FlatLay'
 import { categoryById, SLOT_LABELS } from '../lib/constants'
 import { saveOutfit } from '../lib/data'
 
 export default function OutfitSuggestion({ outfit, occasion, location, onGarmentClick, canSave = true }) {
+  const wardrobeId = useWardrobeId()
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState(null)
@@ -18,7 +20,7 @@ export default function OutfitSuggestion({ outfit, occasion, location, onGarment
         location,
         notes: 'Saved from a stylist suggestion',
         items: outfit.items,
-      })
+      }, wardrobeId)
       setSaved(true)
     } catch (e) {
       setErr(e.message)

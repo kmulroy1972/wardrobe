@@ -1,3 +1,4 @@
+import { useWardrobeId } from '../lib/wardrobeContext'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../App'
@@ -6,9 +7,10 @@ import { CATEGORIES, categoryById, COLORS } from '../lib/constants'
 
 // Bulk cataloging: pick a batch of photos, each becomes its own garment.
 export default function BulkAdd() {
+  const wardrobeId = useWardrobeId()
   const navigate = useNavigate()
   const { user } = useAuth()
-  const [location, setLocation] = useState('dc')
+  const [location, setLocation] = useState(wardrobeId ? null : 'dc')
   const [rows, setRows] = useState([]) // { file, preview, name, category }
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(0)
@@ -84,7 +86,7 @@ export default function BulkAdd() {
         // AI details apply only while the category still matches what the AI saw
         const ai = row.ai && row.ai.category === row.category ? row.ai : {}
         const garmentId = crypto.randomUUID()
-        const photo_url = await uploadPhoto(user.id, row.file)
+        const photo_url = await uploadPhoto(user.id, row.file, wardrobeId, garmentId)
         try {
           await saveGarment({
             id: garmentId,
@@ -101,9 +103,9 @@ export default function BulkAdd() {
             status: 'active',
             photo_url,
             photos: [],
-          })
+          }, undefined, wardrobeId)
         } catch (saveError) {
-          const recovered = await reconcileFailedGarmentSave(garmentId, [photo_url]).catch(() => null)
+          const recovered = await reconcileFailedGarmentSave(garmentId, [photo_url], wardrobeId).catch(() => null)
           if (!recovered) throw saveError
         }
         completed += 1
@@ -133,6 +135,7 @@ export default function BulkAdd() {
         </p>
         <div className="row">
           <div className="seg" role="group" aria-label="Which closet">
+            {wardrobeId && <button type="button" className={location === null ? 'active' : ''} onClick={() => setLocation(null)}>Unassigned</button>}
             <button type="button" className={location === 'dc' ? 'active' : ''} onClick={() => setLocation('dc')}>D.C.</button>
             <button type="button" className={location === 'howell' ? 'active' : ''} onClick={() => setLocation('howell')}>Howell</button>
           </div>

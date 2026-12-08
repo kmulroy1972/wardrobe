@@ -107,6 +107,36 @@ h3 { font-size: 1.05rem; }
 .tabbar .wordmark { display: none; }
 @media (min-width: 900px) { .tabbar .wordmark { display: block; } .topbar { display: none; } }
 
+.wardrobe-switcher {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wardrobe-switcher select {
+  max-width: min(38vw, 200px);
+  min-height: 38px;
+  padding: 6px 10px;
+  color: var(--bottle);
+  background: var(--paper);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  font: inherit;
+}
+.photo-feedback {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: var(--chalk);
+  font-size: 0.75rem;
+  text-align: center;
+}
+@media (min-width: 900px) {
+  .topbar.has-wardrobes { display: block; }
+  .topbar.has-wardrobes .topbar-inner { padding-inline: 32px; }
+  .topbar.has-wardrobes .wordmark { display: none; }
+}
+
 /* ————— Cards, buttons, chips ————— */
 .card {
   background: var(--paper);

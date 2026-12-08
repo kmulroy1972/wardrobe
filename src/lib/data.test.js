@@ -20,7 +20,7 @@ vi.mock('./supabase', () => ({
   },
 }))
 
-import { aiKeyIsSet, deleteGarment, getProfile, reconcileFailedGarmentSave, removePhotos, saveOutfit } from './data'
+import { aiKeyIsSet, deleteGarment, getProfile, listGarments, reconcileFailedGarmentSave, removePhotos, saveOutfit } from './data'
 
 describe('getProfile', () => {
   beforeEach(() => {
@@ -88,8 +88,12 @@ describe('garment photo integrity', () => {
     mocks.remove.mockResolvedValue({ error: null })
   })
 
+  function deleteResponse(error) {
+    return { is: vi.fn().mockReturnValue({ select: () => ({ single: vi.fn().mockResolvedValue({ error }) }) }) }
+  }
+
   it('deletes the database row before removing its photos', async () => {
-    const deleteEq = vi.fn().mockResolvedValue({ error: null })
+    const deleteEq = vi.fn().mockReturnValue(deleteResponse(null))
     mocks.from.mockReturnValue({ delete: () => ({ eq: deleteEq }) })
 
     await deleteGarment({
@@ -105,7 +109,7 @@ describe('garment photo integrity', () => {
 
   it('keeps stored photos when the database delete is rejected', async () => {
     const error = new Error('garment is used by an outfit')
-    mocks.from.mockReturnValue({ delete: () => ({ eq: vi.fn().mockResolvedValue({ error }) }) })
+    mocks.from.mockReturnValue({ delete: () => ({ eq: vi.fn().mockReturnValue(deleteResponse(error)) }) })
 
     await expect(deleteGarment({ id: 'garment-1', photo_url: '/garments/user/cover.jpg' }))
       .rejects.toThrow('garment is used by an outfit')
@@ -115,7 +119,7 @@ describe('garment photo integrity', () => {
   it('keeps a successful row deletion successful when photo cleanup fails', async () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
     mocks.from.mockReturnValue({
-      delete: () => ({ eq: vi.fn().mockResolvedValue({ error: null }) }),
+      delete: () => ({ eq: vi.fn().mockReturnValue(deleteResponse(null)) }),
     })
     mocks.remove.mockResolvedValue({ error: new Error('storage unavailable') })
 
@@ -142,7 +146,7 @@ describe('garment photo integrity', () => {
     }
     const maybeSingle = vi.fn().mockResolvedValue({ data: committed, error: null })
     mocks.from.mockReturnValue({
-      select: () => ({ eq: () => ({ maybeSingle }) }),
+      select: () => ({ eq: () => ({ is: () => ({ maybeSingle }) }) }),
     })
 
     await expect(reconcileFailedGarmentSave('garment-1', [
@@ -158,7 +162,7 @@ describe('garment photo integrity', () => {
       error: null,
     })
     mocks.from.mockReturnValue({
-      select: () => ({ eq: () => ({ maybeSingle }) }),
+      select: () => ({ eq: () => ({ is: () => ({ maybeSingle }) }) }),
     })
 
     await expect(reconcileFailedGarmentSave('garment-1', [
@@ -171,7 +175,7 @@ describe('garment photo integrity', () => {
   it('preserves uploads when reconciliation also fails', async () => {
     const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: new Error('network unavailable') })
     mocks.from.mockReturnValue({
-      select: () => ({ eq: () => ({ maybeSingle }) }),
+      select: () => ({ eq: () => ({ is: () => ({ maybeSingle }) }) }),
     })
 
     await expect(reconcileFailedGarmentSave('garment-1', ['/garments/user/photo.jpg']))
@@ -187,7 +191,7 @@ describe('saveOutfit', () => {
 
   it('removes the outfit header when inserting its items fails', async () => {
     const itemError = new Error('item insert failed')
-    const cleanupEq = vi.fn().mockResolvedValue({ error: null })
+    const cleanupEq = vi.fn().mockReturnValue({ is: vi.fn().mockResolvedValue({ error: null }) })
     let outfitCalls = 0
 
     let itemCalls = 0
@@ -320,7 +324,7 @@ describe('saveOutfit', () => {
           }),
         }
       }
-      return { delete: () => ({ eq: vi.fn().mockResolvedValue({ error: cleanupError }) }) }
+      return { delete: () => ({ eq: vi.fn().mockReturnValue({ is: vi.fn().mockResolvedValue({ error: cleanupError }) }) }) }
     })
 
     await expect(saveOutfit({
@@ -330,5 +334,32 @@ describe('saveOutfit', () => {
       notes: '',
       items: [{ slot: 'top', g: { id: 'garment-1' } }],
     })).rejects.toThrow('item insert failed; cleanup also failed: cleanup failed')
+  })
+})
+
+describe('wardrobe scoping', () => {
+  it('selects garments within the requested wardrobe or the primary wardrobe', async () => {
+    const order = vi.fn().mockResolvedValue({ data: [], error: null })
+    const eq = vi.fn().mockReturnValue({ order })
+    const is = vi.fn().mockReturnValue({ order })
+    mocks.from.mockReturnValue({ select: () => ({ eq, is }) })
+
+    await listGarments('secondary-wardrobe')
+    expect(eq).toHaveBeenCalledWith('wardrobe_id', 'secondary-wardrobe')
+    await listGarments()
+    expect(is).toHaveBeenCalledWith('wardrobe_id', null)
+  })
+
+  it('fetches a secondary profile by wardrobe and owner without creating a primary profile', async () => {
+    const data = { display_name: 'Second wardrobe' }
+    const userEq = vi.fn().mockReturnValue({ single: vi.fn().mockResolvedValue({ data, error: null }) })
+    const wardrobeEq = vi.fn().mockReturnValue({ eq: userEq })
+    mocks.from.mockClear()
+    mocks.from.mockReturnValue({ select: () => ({ eq: wardrobeEq }) })
+
+    await expect(getProfile('user-1', { wardrobeId: 'secondary-wardrobe' })).resolves.toEqual(data)
+    expect(mocks.from).toHaveBeenCalledExactlyOnceWith('wardrobes')
+    expect(wardrobeEq).toHaveBeenCalledWith('id', 'secondary-wardrobe')
+    expect(userEq).toHaveBeenCalledWith('user_id', 'user-1')
   })
 })

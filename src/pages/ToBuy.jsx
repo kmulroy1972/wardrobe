@@ -1,3 +1,4 @@
+import { useWardrobeId } from '../lib/wardrobeContext'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { addWishlistItem, deleteWishlistItem, listWishlist, updateWishlistItem } from '../lib/data'
@@ -10,6 +11,7 @@ const NEXT_STATUS = { to_buy: 'ordered', ordered: 'purchased' }
 const STATUS_ACTION = { to_buy: 'Mark ordered', ordered: 'Mark purchased' }
 
 export default function ToBuy() {
+  const wardrobeId = useWardrobeId()
   const navigate = useNavigate()
   const [items, setItems] = useState(null)
   const [form, setForm] = useState(BLANK)
@@ -18,12 +20,12 @@ export default function ToBuy() {
   const [showPurchased, setShowPurchased] = useState(false)
 
   useEffect(() => {
-    listWishlist().then(setItems).catch((e) => setErr(e.message))
-  }, [])
+    listWishlist(wardrobeId).then(setItems).catch((e) => setErr(e.message))
+  }, [wardrobeId])
 
   useRefetchOnFocus(useCallback(() => {
-    listWishlist().then(setItems).catch(() => {})
-  }, []))
+    listWishlist(wardrobeId).then(setItems).catch(() => {})
+  }, [wardrobeId]))
 
   function set(k, v) {
     setForm((f) => ({ ...f, [k]: v }))
@@ -43,7 +45,7 @@ export default function ToBuy() {
         priority: form.priority,
         location: form.location,
         url: form.url || null,
-      })
+      }, wardrobeId)
       setItems((cur) => [saved, ...(cur || [])])
       setForm(BLANK)
     } catch (e2) {
@@ -57,7 +59,7 @@ export default function ToBuy() {
     const status = NEXT_STATUS[item.status]
     if (!status) return
     try {
-      const saved = await updateWishlistItem(item.id, { status })
+      const saved = await updateWishlistItem(item.id, { status }, wardrobeId)
       setItems((cur) => cur.map((i) => (i.id === item.id ? saved : i)))
     } catch (e) {
       setErr(e.message)
@@ -67,7 +69,7 @@ export default function ToBuy() {
   async function remove(item) {
     if (!window.confirm(`Remove “${item.name}” from the list?`)) return
     try {
-      await deleteWishlistItem(item.id)
+      await deleteWishlistItem(item.id, wardrobeId)
       setItems((cur) => cur.filter((i) => i.id !== item.id))
     } catch (e) {
       setErr(e.message)

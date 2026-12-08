@@ -1,3 +1,4 @@
+import { useWardrobeId } from '../lib/wardrobeContext'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import WeatherCard from '../components/WeatherCard'
@@ -9,6 +10,7 @@ import { recommendOutfits } from '../lib/outfitEngine'
 import { CITIES } from '../lib/config'
 
 export default function Today() {
+  const wardrobeId = useWardrobeId()
   const [wx, setWx] = useState({})
   const [wxErr, setWxErr] = useState({})
   const [garments, setGarments] = useState(null)
@@ -21,18 +23,18 @@ export default function Today() {
         .then((f) => setWx((w) => ({ ...w, [key]: f })))
         .catch((e) => setWxErr((w) => ({ ...w, [key]: e.message })))
     }
-    listGarments().then(setGarments).catch(() => setGarments([]))
-    listWishlist()
+    listGarments(wardrobeId).then(setGarments).catch(() => setGarments([]))
+    listWishlist(wardrobeId)
       .then((items) => setToBuyCount(items.filter((i) => i.status !== 'purchased').length))
       .catch(() => {})
-  }, [])
+  }, [wardrobeId])
 
   useRefetchOnFocus(useCallback(() => {
-    listGarments().then(setGarments).catch(() => {})
-    listWishlist()
+    listGarments(wardrobeId).then(setGarments).catch(() => {})
+    listWishlist(wardrobeId)
       .then((items) => setToBuyCount(items.filter((i) => i.status !== 'purchased').length))
       .catch(() => {})
-  }, []))
+  }, [wardrobeId]))
 
   const today = new Date()
   const isWeekend = today.getDay() === 0 || today.getDay() === 6

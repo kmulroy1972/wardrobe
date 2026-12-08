@@ -1,3 +1,4 @@
+import WardrobePhoto from './WardrobePhoto'
 import { categoryById } from '../lib/constants'
 import { glyphForSlot } from './Icons'
 
@@ -5,7 +6,7 @@ export default function GarmentThumb({ garment, alt }) {
   if (garment?.photo_url) {
     return (
       <div className="ph">
-        <img src={garment.photo_url} alt={alt || garment.name} loading="lazy" />
+        <WardrobePhoto src={garment.photo_url} alt={alt || garment.name} loading="lazy" />
       </div>
     )
   }

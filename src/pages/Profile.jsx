@@ -1,3 +1,4 @@
+import { useWardrobe } from '../lib/wardrobeContext'
 import { useEffect, useState } from 'react'
 import { useAuth } from '../App'
 import { supabase } from '../lib/supabase'
@@ -9,6 +10,7 @@ const SIZE_FIELDS = [
 ]
 
 export default function Profile() {
+  const { id: wardrobeId, profileSaved } = useWardrobe()
   const { user } = useAuth()
   const [p, setP] = useState(null)
   const [msg, setMsg] = useState(null)
@@ -19,9 +21,9 @@ export default function Profile() {
   const [keyBusy, setKeyBusy] = useState(false)
 
   useEffect(() => {
-    getProfile(user.id).then(setP).catch((e) => setMsg({ ok: false, text: e.message }))
+    getProfile(user.id, { wardrobeId }).then(setP).catch((e) => setMsg({ ok: false, text: e.message }))
     aiKeyIsSet(user.id).then(setKeySet).catch(() => setKeySet(false))
-  }, [user.id])
+  }, [user.id, wardrobeId])
 
   async function submitKey(e) {
     e.preventDefault()
@@ -69,8 +71,9 @@ export default function Profile() {
     try {
       const saved = await saveProfile(user.id, {
         display_name: p.display_name, height: p.height, fit_notes: p.fit_notes, sizes: p.sizes,
-      })
+      }, wardrobeId)
       setP(saved)
+      profileSaved(saved)
       setMsg({ ok: true, text: 'Saved.' })
     } catch (e2) {
       setMsg({ ok: false, text: e2.message })
@@ -122,7 +125,7 @@ export default function Profile() {
 
         <div className="eyebrow" style={{ margin: '6px 0 10px' }}>Sizes</div>
         <div className="form-row">
-          {SIZE_FIELDS.map(([key, label]) => (
+          {(wardrobeId ? [...SIZE_FIELDS, ['hips', 'Hips / seat']] : SIZE_FIELDS).map(([key, label]) => (
             <div className="field" key={key}>
               <label htmlFor={`sz-${key}`}>{label}</label>
               <input id={`sz-${key}`} value={p.sizes?.[key] || ''}

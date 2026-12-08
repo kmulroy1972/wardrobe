@@ -1,3 +1,4 @@
+import { useWardrobeId } from '../lib/wardrobeContext'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import GarmentThumb from '../components/GarmentThumb'
@@ -12,7 +13,7 @@ function CardInner({ g }) {
       <div className="meta">
         <div className="name">{g.name}</div>
         <div className="sub">
-          {[g.brand, g.size, g.location === 'dc' ? 'D.C.' : 'Howell'].filter(Boolean).join(' · ')}
+          {[g.brand, g.size, g.location === 'dc' ? 'D.C.' : g.location === 'howell' ? 'Howell' : null].filter(Boolean).join(' · ')}
         </div>
         {g.status !== 'active' && (
           <span className="chip brass" style={{ marginTop: 5 }}>
@@ -25,6 +26,7 @@ function CardInner({ g }) {
 }
 
 export default function Closet() {
+  const wardrobeId = useWardrobeId()
   const [garments, setGarments] = useState(null)
   const [err, setErr] = useState(null)
   const [loc, setLoc] = useState('all')
@@ -35,15 +37,15 @@ export default function Closet() {
   const [deleting, setDeleting] = useState(0)
 
   useEffect(() => {
-    listGarments().then(setGarments).catch((e) => setErr(e.message))
-  }, [])
+    listGarments(wardrobeId).then(setGarments).catch((e) => setErr(e.message))
+  }, [wardrobeId])
 
   // Keep the list fresh when returning to the app — but never mid-selection
   const selectModeRef = useRef(false)
   useEffect(() => { selectModeRef.current = selectMode }, [selectMode])
   useRefetchOnFocus(useCallback(() => {
-    if (!selectModeRef.current) listGarments().then(setGarments).catch(() => {})
-  }, []))
+    if (!selectModeRef.current) listGarments(wardrobeId).then(setGarments).catch(() => {})
+  }, [wardrobeId]))
 
   function toggleSelect(id) {
     setSelected((s) => {
@@ -71,13 +73,13 @@ export default function Closet() {
       let n = 0
       for (const g of items) {
         setDeleting(++n)
-        await deleteGarment(g)
+        await deleteGarment(g, wardrobeId)
       }
       setGarments((cur) => cur.filter((g) => !selected.has(g.id)))
       exitSelect()
     } catch (e) {
       setErr(e.message)
-      listGarments().then(setGarments).catch(() => {})
+      listGarments(wardrobeId).then(setGarments).catch(() => {})
     } finally {
       setDeleting(0)
     }
@@ -139,7 +141,7 @@ export default function Closet() {
 
       <div className="row">
         <div className="seg" role="group" aria-label="Closet location">
-          <button className={loc === 'all' ? 'active' : ''} onClick={() => setLoc('all')}>Both</button>
+          <button className={loc === 'all' ? 'active' : ''} onClick={() => setLoc('all')}>{wardrobeId ? 'All locations' : 'Both'}</button>
           {LOCATIONS.map((l) => (
             <button key={l.id} className={loc === l.id ? 'active' : ''} onClick={() => setLoc(l.id)}>
               {l.id === 'dc' ? 'D.C.' : 'Howell'}

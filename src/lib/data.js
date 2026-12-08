@@ -1,34 +1,43 @@
 import { supabase } from './supabase'
 import { photoToBase64, processPhoto } from './image'
 import { DEFAULT_FIT_NOTES } from './constants'
+import { PRIVATE_PHOTO_BUCKET, PRIVATE_PHOTO_PREFIX } from './wardrobePhotos'
 
-export async function listGarments() {
-  const { data, error } = await supabase
-    .from('garments')
-    .select('*')
+function forWardrobe(query, wardrobeId) {
+  return wardrobeId ? query.eq('wardrobe_id', wardrobeId) : query.is('wardrobe_id', null)
+}
+
+export async function listWardrobes() {
+  const { data, error } = await supabase.from('wardrobes').select('id, display_name').order('display_name')
+  if (error) throw error
+  return data
+}
+
+export async function listGarments(wardrobeId) {
+  const { data, error } = await forWardrobe(supabase.from('garments').select('*'), wardrobeId)
     .order('created_at', { ascending: false })
   if (error) throw error
   return data
 }
 
-export async function getGarment(id) {
-  const { data, error } = await supabase.from('garments').select('*').eq('id', id).single()
+export async function getGarment(id, wardrobeId) {
+  const { data, error } = await forWardrobe(supabase.from('garments').select('*').eq('id', id), wardrobeId).single()
   if (error) throw error
   return data
 }
 
-export async function saveGarment(fields, id) {
+export async function saveGarment(fields, id, wardrobeId) {
   const q = id
-    ? supabase.from('garments').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', id)
-    : supabase.from('garments').insert(fields)
+    ? forWardrobe(supabase.from('garments').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', id), wardrobeId)
+    : supabase.from('garments').insert({ ...fields, wardrobe_id: wardrobeId ?? null })
   const { data, error } = await q.select().single()
   if (error) throw error
   return data
 }
 
-export async function deleteGarment(garment) {
+export async function deleteGarment(garment, wardrobeId) {
   const urls = [garment.photo_url, ...(garment.photos || [])].filter(Boolean)
-  const { error } = await supabase.from('garments').delete().eq('id', garment.id)
+  const { error } = await forWardrobe(supabase.from('garments').delete().eq('id', garment.id), wardrobeId).select('id').single()
   if (error) throw error
   // Database state is authoritative. Remove the row first so a failed delete
   // (for example, because a saved outfit still references it) never destroys
@@ -38,31 +47,41 @@ export async function deleteGarment(garment) {
   })
 }
 
-export async function markWorn(garment) {
+export async function markWorn(garment, wardrobeId) {
   const today = new Date().toISOString().slice(0, 10)
-  const { data, error } = await supabase
-    .from('garments')
+  const update = supabase.from('garments')
     .update({ times_worn: (garment.times_worn || 0) + 1, last_worn: today })
     .eq('id', garment.id)
-    .select()
+  const { data, error } = await forWardrobe(update, wardrobeId).select()
     .single()
   if (error) throw error
   return data
 }
 
-export async function uploadPhoto(userId, file) {
+export async function uploadPhoto(userId, file, wardrobeId, garmentId) {
   const blob = await processPhoto(file)
-  const path = `${userId}/${crypto.randomUUID()}.jpg`
-  const { error } = await supabase.storage.from('garments').upload(path, blob, {
+  const folder = wardrobeId ? `${userId}/${wardrobeId}/${garmentId}` : userId
+  const path = `${folder}/${crypto.randomUUID()}.jpg`
+  const storage = supabase.storage.from(wardrobeId ? PRIVATE_PHOTO_BUCKET : 'garments')
+  const { error } = await storage.upload(path, blob, {
     contentType: 'image/jpeg',
   })
   if (error) throw error
-  const { data } = supabase.storage.from('garments').getPublicUrl(path)
+  if (wardrobeId) return PRIVATE_PHOTO_PREFIX + path
+  const { data } = storage.getPublicUrl(path)
   return data.publicUrl
 }
 
-export async function removePhotos(publicUrls) {
-  const paths = publicUrls
+export async function removePhotos(references) {
+  const privatePaths = references
+    .filter((url) => url.startsWith(PRIVATE_PHOTO_PREFIX))
+    .map((url) => url.slice(PRIVATE_PHOTO_PREFIX.length))
+  if (privatePaths.length) {
+    const { error } = await supabase.storage.from(PRIVATE_PHOTO_BUCKET).remove(privatePaths)
+    if (error) throw error
+  }
+  const paths = references
+    .filter((url) => !url.startsWith(PRIVATE_PHOTO_PREFIX))
     .map((url) => {
       const marker = '/garments/'
       const i = url.lastIndexOf(marker)
@@ -75,14 +94,11 @@ export async function removePhotos(publicUrls) {
   }
 }
 
-export async function reconcileFailedGarmentSave(garmentId, uploadedUrls) {
+export async function reconcileFailedGarmentSave(garmentId, uploadedUrls, wardrobeId) {
   if (!garmentId || uploadedUrls.length === 0) return null
 
-  const { data, error } = await supabase
-    .from('garments')
-    .select('id, photo_url, photos')
-    .eq('id', garmentId)
-    .maybeSingle()
+  const lookup = supabase.from('garments').select('id, photo_url, photos').eq('id', garmentId)
+  const { data, error } = await forWardrobe(lookup, wardrobeId).maybeSingle()
 
   // A failed verification is still ambiguous. Preserve the uploads instead of
   // risking a catalog row that points at deleted objects.
@@ -95,19 +111,17 @@ export async function reconcileFailedGarmentSave(garmentId, uploadedUrls) {
   return data && uploadedUrls.every((url) => referenced.has(url)) ? data : null
 }
 
-export async function listOutfits() {
-  const { data, error } = await supabase
-    .from('outfits')
-    .select('*, outfit_items(id, slot, position, garment:garments(*))')
-    .order('created_at', { ascending: false })
+export async function listOutfits(wardrobeId) {
+  const lookup = supabase.from('outfits').select('*, outfit_items(id, slot, position, garment:garments(*))')
+  const { data, error } = await forWardrobe(lookup, wardrobeId).order('created_at', { ascending: false })
   if (error) throw error
   return data
 }
 
-export async function saveOutfit({ name, occasion, location, notes, items }) {
+export async function saveOutfit({ name, occasion, location, notes, items }, wardrobeId) {
   const { data: outfit, error } = await supabase
     .from('outfits')
-    .insert({ name, occasion, location, notes })
+    .insert({ name, occasion, location, notes, wardrobe_id: wardrobeId ?? null })
     .select()
     .single()
   if (error) throw error
@@ -134,7 +148,7 @@ export async function saveOutfit({ name, occasion, location, notes, items }) {
     // Only delete the header after a successful read proves that no item rows
     // committed. A failed verification is ambiguous, so preserve recoverable data.
     if (!verificationError && savedItems?.length === 0) {
-      const { error: cleanupError } = await supabase.from('outfits').delete().eq('id', outfit.id)
+      const { error: cleanupError } = await forWardrobe(supabase.from('outfits').delete().eq('id', outfit.id), wardrobeId)
       if (cleanupError) {
         throw new Error(`${e2.message || 'Could not save outfit'}; cleanup also failed: ${cleanupError.message}`)
       }
@@ -144,12 +158,17 @@ export async function saveOutfit({ name, occasion, location, notes, items }) {
   return outfit
 }
 
-export async function deleteOutfit(id) {
-  const { error } = await supabase.from('outfits').delete().eq('id', id)
+export async function deleteOutfit(id, wardrobeId) {
+  const { error } = await forWardrobe(supabase.from('outfits').delete().eq('id', id), wardrobeId)
   if (error) throw error
 }
 
-export async function getProfile(userId, { createIfMissing = true } = {}) {
+export async function getProfile(userId, { createIfMissing = true, wardrobeId } = {}) {
+  if (wardrobeId) {
+    const { data, error } = await supabase.from('wardrobes').select('*').eq('id', wardrobeId).eq('user_id', userId).single()
+    if (error) throw error
+    return data
+  }
   const { data, error } = await supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle()
   if (error) throw error
   if (data) return data
@@ -173,46 +192,42 @@ export async function getProfile(userId, { createIfMissing = true } = {}) {
   return created
 }
 
-export async function saveProfile(userId, fields) {
-  const { data, error } = await supabase
-    .from('profiles')
+export async function saveProfile(userId, fields, wardrobeId) {
+  const update = supabase
+    .from(wardrobeId ? 'wardrobes' : 'profiles')
     .update({ ...fields, updated_at: new Date().toISOString() })
     .eq('user_id', userId)
-    .select()
-    .single()
+  const { data, error } = await (wardrobeId ? update.eq('id', wardrobeId) : update).select().single()
   if (error) throw error
   return data
 }
 
-export async function listWishlist() {
-  const { data, error } = await supabase
-    .from('wishlist')
-    .select('*')
-    .order('created_at', { ascending: false })
+export async function listWishlist(wardrobeId) {
+  const { data, error } = await forWardrobe(supabase.from('wishlist').select('*'), wardrobeId).order('created_at', { ascending: false })
   if (error) throw error
   return data
 }
 
-export async function addWishlistItem(fields) {
-  const { data, error } = await supabase.from('wishlist').insert(fields).select().single()
+export async function addWishlistItem(fields, wardrobeId) {
+  const { data, error } = await supabase.from('wishlist').insert({ ...fields, wardrobe_id: wardrobeId ?? null }).select().single()
   if (error) throw error
   return data
 }
 
-export async function updateWishlistItem(id, fields) {
-  const { data, error } = await supabase.from('wishlist').update(fields).eq('id', id).select().single()
+export async function updateWishlistItem(id, fields, wardrobeId) {
+  const { data, error } = await forWardrobe(supabase.from('wishlist').update(fields).eq('id', id), wardrobeId).select().single()
   if (error) throw error
   return data
 }
 
-export async function deleteWishlistItem(id) {
-  const { error } = await supabase.from('wishlist').delete().eq('id', id)
+export async function deleteWishlistItem(id, wardrobeId) {
+  const { error } = await forWardrobe(supabase.from('wishlist').delete().eq('id', id), wardrobeId)
   if (error) throw error
 }
 
-export async function askStylist({ question, wardrobe, outfits, wishlist, weather, profile, history }) {
+export async function askStylist({ question, wardrobe, outfits, wishlist, weather, profile, history, separateWardrobe }) {
   const { data, error } = await supabase.functions.invoke('stylist', {
-    body: { question, wardrobe, outfits, wishlist, weather, profile, history },
+    body: { question, wardrobe, outfits, wishlist, weather, profile, history, separateWardrobe },
   })
   if (error) throw error
   return data

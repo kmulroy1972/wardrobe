@@ -1,3 +1,4 @@
+import { useWardrobeId } from '../lib/wardrobeContext'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import FlatLay from '../components/FlatLay'
@@ -8,6 +9,7 @@ import { categoryById, FORMALITY, SLOT_LABELS } from '../lib/constants'
 const SLOTS = ['suit', 'jacket', 'top', 'layer', 'bottom', 'shoes', 'outer', 'tie', 'belt', 'accessory']
 
 export default function OutfitBuilder() {
+  const wardrobeId = useWardrobeId()
   const navigate = useNavigate()
   const [garments, setGarments] = useState(null)
   const [name, setName] = useState('')
@@ -19,8 +21,8 @@ export default function OutfitBuilder() {
   const [err, setErr] = useState(null)
 
   useEffect(() => {
-    listGarments().then(setGarments).catch((e) => setErr(e.message))
-  }, [])
+    listGarments(wardrobeId).then(setGarments).catch((e) => setErr(e.message))
+  }, [wardrobeId])
 
   const bySlot = useMemo(() => {
     const map = {}
@@ -47,7 +49,7 @@ export default function OutfitBuilder() {
     setBusy(true)
     setErr(null)
     try {
-      await saveOutfit({ name: name.trim() || 'Untitled outfit', occasion, location, notes, items })
+      await saveOutfit({ name: name.trim() || 'Untitled outfit', occasion, location, notes, items }, wardrobeId)
       navigate('/outfits', { replace: true })
     } catch (e2) {
       setErr(e2.message)

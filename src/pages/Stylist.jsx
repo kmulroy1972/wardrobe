@@ -1,3 +1,4 @@
+import { useWardrobeId } from '../lib/wardrobeContext'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import GarmentThumb from '../components/GarmentThumb'
@@ -47,7 +48,9 @@ function currentConversationOutfits(messages, garments, focusedGarment) {
 }
 
 export default function Stylist() {
+  const wardrobeId = useWardrobeId()
   const { user } = useAuth()
+  const conversationId = wardrobeId ? `${user.id}/${wardrobeId}` : user.id
   const [searchParams, setSearchParams] = useSearchParams()
   const [garments, setGarments] = useState(null)
   const [garmentLoadError, setGarmentLoadError] = useState(false)
@@ -55,7 +58,7 @@ export default function Stylist() {
   // AI chat state
   const [messages, setMessages] = useState(() => loadStylistConversation(
     typeof window === 'undefined' ? null : window.sessionStorage,
-    user.id,
+    conversationId,
   ))
   const [draft, setDraft] = useState('')
   const [thinking, setThinking] = useState(false)
@@ -70,17 +73,17 @@ export default function Stylist() {
     setGarments(null)
     setGarmentLoadError(false)
     try {
-      setGarments(await listGarments())
+      setGarments(await listGarments(wardrobeId))
     } catch {
       setGarmentLoadError(true)
     }
-  }, [])
+  }, [wardrobeId])
 
   async function loadContext() {
     if (context) return context
     const [outfitsResult, wishlistResult, dcResult, howellResult] = await Promise.allSettled([
-      listOutfits(),
-      listWishlist(),
+      listOutfits(wardrobeId),
+      listWishlist(wardrobeId),
       fetchForecast('dc'),
       fetchForecast('howell'),
     ])
@@ -124,10 +127,10 @@ export default function Stylist() {
   useEffect(() => {
     saveStylistConversation(
       typeof window === 'undefined' ? null : window.sessionStorage,
-      user.id,
+      conversationId,
       messages,
     )
-  }, [messages, user.id])
+  }, [messages, conversationId])
 
   async function ask(questionText) {
     const question = questionText.trim()
@@ -165,7 +168,7 @@ export default function Stylist() {
     setThinking(true)
     setAiStatus('idle')
     try {
-      const [profile, ctx] = await Promise.all([getProfile(user.id, { createIfMissing: false }), loadContext()])
+      const [profile, ctx] = await Promise.all([getProfile(user.id, { createIfMissing: false, wardrobeId }), loadContext()])
       const wardrobe = (garments || []).map((g) => ({
         id: g.id, name: g.name, category: g.category, brand: g.brand, size: g.size, color: g.color,
         pattern: g.pattern, material: g.material, location: g.location,
@@ -181,7 +184,7 @@ export default function Stylist() {
         question: requestQuestion, wardrobe,
         outfits: ctx.outfits, wishlist: ctx.wishlist, weather: ctx.weather,
         profile: { height: profile.height, fit_notes: profile.fit_notes, sizes: profile.sizes },
-        history,
+        history, separateWardrobe: Boolean(wardrobeId),
       })
       if (res?.error === 'no_key') {
         setAiStatus('no_key')

@@ -1,3 +1,5 @@
+import WardrobePhoto from '../components/WardrobePhoto'
+import { useWardrobeId } from '../lib/wardrobeContext'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import GarmentThumb from '../components/GarmentThumb'
@@ -9,6 +11,7 @@ import useRefetchOnFocus from '../lib/useRefetchOnFocus'
 const label = (list, id) => list.find((x) => x.id === id)?.label || id
 
 export default function GarmentDetail() {
+  const wardrobeId = useWardrobeId()
   const { id } = useParams()
   const navigate = useNavigate()
   const [g, setG] = useState(null)
@@ -17,16 +20,16 @@ export default function GarmentDetail() {
   const [activePhoto, setActivePhoto] = useState(null)
 
   useEffect(() => {
-    getGarment(id).then(setG).catch((e) => setErr(e.message))
-  }, [id])
+    getGarment(id, wardrobeId).then(setG).catch((e) => setErr(e.message))
+  }, [id, wardrobeId])
 
   useRefetchOnFocus(useCallback(() => {
-    getGarment(id).then(setG).catch(() => {})
-  }, [id]))
+    getGarment(id, wardrobeId).then(setG).catch(() => {})
+  }, [id, wardrobeId]))
 
   async function wearToday() {
     try {
-      setG(await markWorn(g))
+      setG(await markWorn(g, wardrobeId))
     } catch (e) {
       setErr(e.message)
     }
@@ -34,7 +37,7 @@ export default function GarmentDetail() {
 
   async function remove() {
     try {
-      await deleteGarment(g)
+      await deleteGarment(g, wardrobeId)
       navigate('/closet', { replace: true })
     } catch (e) {
       setErr(e.message)
@@ -51,7 +54,7 @@ export default function GarmentDetail() {
     <div className="stack" style={{ maxWidth: 640 }}>
       <div className="page-head">
         <div>
-          <div className="eyebrow">{categoryById(g.category).label} · {g.location === 'dc' ? 'Washington, D.C.' : 'Howell, NJ'}</div>
+          <div className="eyebrow">{[categoryById(g.category).label, LOCATIONS.find(({ id }) => id === g.location)?.label].filter(Boolean).join(' · ')}</div>
           <h1>{g.name}</h1>
         </div>
         <Link className="btn small ghost" to={`/closet/${g.id}/edit`}>Edit</Link>
@@ -72,7 +75,7 @@ export default function GarmentDetail() {
             {allPhotos.map((u) => (
               <button key={u} type="button" className={`pt ${shown === u ? 'active' : ''}`}
                 onClick={() => setActivePhoto(u)} aria-label="Show this photo">
-                <img src={u} alt="" />
+                <WardrobePhoto src={u} alt="" />
               </button>
             ))}
           </div>

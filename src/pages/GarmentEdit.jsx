@@ -1,3 +1,6 @@
+import { resolvePhoto } from '../lib/wardrobePhotos'
+import WardrobePhoto from '../components/WardrobePhoto'
+import { useWardrobeId } from '../lib/wardrobeContext'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../App'
@@ -11,6 +14,7 @@ const BLANK = {
 }
 
 export default function GarmentEdit() {
+  const wardrobeId = useWardrobeId()
   const { id } = useParams()
   const navigate = useNavigate()
   const { state } = useLocation()
@@ -19,7 +23,7 @@ export default function GarmentEdit() {
     if (id) return null
     const prefill = state?.prefill || {}
     const meta = prefill.category ? categoryById(prefill.category) : null
-    return { ...BLANK, ...(meta ? { formality: meta.formality, warmth: meta.warmth } : {}), ...prefill }
+    return { ...BLANK, ...(wardrobeId ? { location: '' } : {}), ...(meta ? { formality: meta.formality, warmth: meta.warmth } : {}), ...prefill }
   })
   const [newPhotos, setNewPhotos] = useState([]) // { file, preview }
   const [removed, setRemoved] = useState([]) // existing gallery URLs marked for removal
@@ -32,8 +36,8 @@ export default function GarmentEdit() {
   const touched = useRef(new Set(Object.keys(state?.prefill || {})))
 
   useEffect(() => {
-    if (id) getGarment(id).then(setG).catch((e) => setErr(e.message))
-  }, [id])
+    if (id) getGarment(id, wardrobeId).then(setG).catch((e) => setErr(e.message))
+  }, [id, wardrobeId])
 
   function set(k, v) {
     touched.current.add(k)
@@ -64,7 +68,10 @@ export default function GarmentEdit() {
     const existing = [g.photo_url, ...(g.photos || []).filter((u) => !removed.includes(u))].filter(Boolean)
     for (const url of existing.slice(0, Math.max(0, 3 - sources.length))) {
       try {
-        sources.push(await fetch(url).then((r) => r.blob()))
+        sources.push(await fetch(await resolvePhoto(url)).then((r) => {
+          if (!r.ok) throw new Error('Photo unavailable')
+          return r.blob()
+        }))
       } catch { /* skip photos that fail to load */ }
     }
     if (sources.length) await autoFill(sources)
@@ -119,7 +126,7 @@ export default function GarmentEdit() {
     const uploaded = []
     const targetId = id || crypto.randomUUID()
     try {
-      for (const p of newPhotos) uploaded.push(await uploadPhoto(user.id, p.file))
+      for (const p of newPhotos) uploaded.push(await uploadPhoto(user.id, p.file, wardrobeId, targetId))
       const pending = [...uploaded]
       let photo_url = g.photo_url || null
       const gallery = (g.photos || []).filter((u) => !removed.includes(u))
@@ -131,17 +138,17 @@ export default function GarmentEdit() {
         ...(!id ? { id: targetId } : {}),
         name: g.name.trim(), category: g.category, brand: g.brand || null, size: g.size || null,
         color: g.color || null, pattern: g.pattern || null, material: g.material || null,
-        location: g.location, formality: g.formality, warmth: g.warmth, status: g.status,
+        location: g.location || null, formality: g.formality, warmth: g.warmth, status: g.status,
         notes: g.notes || null, fit_notes: g.fit_notes || null,
         photo_url, photos: gallery,
       }
-      const saved = await saveGarment(fields, id)
+      const saved = await saveGarment(fields, id, wardrobeId)
       if (removed.length) await removePhotos(removed).catch(() => {})
       // Arrived here from a purchased shopping-list item — clear it off the list
-      if (state?.wishlistId) await deleteWishlistItem(state.wishlistId).catch(() => {})
+      if (state?.wishlistId) await deleteWishlistItem(state.wishlistId, wardrobeId).catch(() => {})
       navigate(`/closet/${saved.id}`, { replace: true })
     } catch (e2) {
-      const recovered = await reconcileFailedGarmentSave(targetId, uploaded).catch(() => null)
+      const recovered = await reconcileFailedGarmentSave(targetId, uploaded, wardrobeId).catch(() => null)
       if (recovered) {
         navigate(`/closet/${recovered.id}`, { replace: true })
         return
@@ -169,13 +176,13 @@ export default function GarmentEdit() {
             <div className="photo-thumbs" style={{ marginBottom: 8 }}>
               {g.photo_url && (
                 <div className="pt">
-                  <img src={g.photo_url} alt="Cover" />
+                  <WardrobePhoto src={g.photo_url} alt="Cover" />
                   <span className="tag">Cover</span>
                 </div>
               )}
               {(g.photos || []).filter((u) => !removed.includes(u)).map((u) => (
                 <div className="pt" key={u}>
-                  <img src={u} alt="Garment" />
+                  <WardrobePhoto src={u} alt="Garment" />
                   <button type="button" className="x" aria-label="Remove this photo"
                     onClick={() => setRemoved((r) => [...r, u])}>×</button>
                 </div>
@@ -224,7 +231,8 @@ export default function GarmentEdit() {
           </div>
           <div className="field">
             <label htmlFor="gloc">Lives in</label>
-            <select id="gloc" value={g.location} onChange={(e) => set('location', e.target.value)}>
+            <select id="gloc" value={g.location || ''} onChange={(e) => set('location', e.target.value)}>
+              {wardrobeId && <option value="">Unassigned</option>}
               {LOCATIONS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </select>
           </div>

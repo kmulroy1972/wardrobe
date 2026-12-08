@@ -1,3 +1,4 @@
+import { useWardrobeId } from '../lib/wardrobeContext'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import FlatLay from '../components/FlatLay'
@@ -6,25 +7,26 @@ import { FORMALITY } from '../lib/constants'
 import useRefetchOnFocus from '../lib/useRefetchOnFocus'
 
 export default function Outfits() {
+  const wardrobeId = useWardrobeId()
   const [outfits, setOutfits] = useState(null)
   const [err, setErr] = useState(null)
 
   useEffect(() => {
     load()
-  }, [])
+  }, [wardrobeId])
 
   useRefetchOnFocus(useCallback(() => {
-    listOutfits().then(setOutfits).catch(() => {})
-  }, []))
+    listOutfits(wardrobeId).then(setOutfits).catch(() => {})
+  }, [wardrobeId]))
 
   function load() {
-    listOutfits().then(setOutfits).catch((e) => setErr(e.message))
+    listOutfits(wardrobeId).then(setOutfits).catch((e) => setErr(e.message))
   }
 
   async function remove(o) {
     if (!window.confirm(`Delete the outfit “${o.name}”? The garments stay in your closet.`)) return
     try {
-      await deleteOutfit(o.id)
+      await deleteOutfit(o.id, wardrobeId)
       load()
     } catch (e) {
       setErr(e.message)
